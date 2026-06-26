@@ -15,7 +15,6 @@ const formSchema = z.object({
   
   treasuryType: z.enum(["token_launch", "fixed_treasury"]),
   raiseType: z.enum(["capped", "uncapped"]).optional(),
-  tickerSymbol: z.string().optional(),
   tokenNotes: z.string().optional(),
   accessRights: z.enum(["public", "wallet_allowlist", "nft_holders"]).optional(),
   walletAddresses: z.string().optional(),
@@ -25,15 +24,10 @@ const formSchema = z.object({
 
   assetTypes: z.array(z.string()).min(1, "Select at least one asset type"),
   customBasket: z.string().optional(),
-
-  trustReason: z.string().min(10, "Please provide more details on why people should trust your fund"),
 }).superRefine((data, ctx) => {
   if (data.treasuryType === "token_launch") {
     if (!data.raiseType) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["raiseType"], message: "Select a raise type" });
-    }
-    if (!data.tickerSymbol || data.tickerSymbol.trim().length === 0) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tickerSymbol"], message: "Ticker symbol is required" });
     }
   }
   if (data.treasuryType === "fixed_treasury") {
@@ -61,7 +55,7 @@ const defaultValues: Partial<FormData> = {
   assetTypes: [],
 };
 
-const STEPS = ["Identity", "Setup", "Size", "Assets", "Trust", "Review"];
+const STEPS = ["Identity", "Setup", "Size", "Assets", "Review"];
 
 export function FundApplication() {
   const [currentStep, setCurrentStep] = useState(0);
@@ -98,12 +92,11 @@ export function FundApplication() {
     else if (currentStep === 1) {
       const treasuryType = form.getValues("treasuryType");
       fieldsToValidate = ["treasuryType"];
-      if (treasuryType === "token_launch") fieldsToValidate.push("raiseType", "tickerSymbol");
+      if (treasuryType === "token_launch") fieldsToValidate.push("raiseType");
       else if (treasuryType === "fixed_treasury") fieldsToValidate.push("accessRights", "walletAddresses", "nftCollection");
     }
     else if (currentStep === 2) fieldsToValidate = ["treasurySize"];
     else if (currentStep === 3) fieldsToValidate = ["assetTypes", "customBasket"];
-    else if (currentStep === 4) fieldsToValidate = ["trustReason"];
 
     const isStepValid = await trigger(fieldsToValidate);
     if (isStepValid) {
@@ -182,8 +175,7 @@ export function FundApplication() {
               {currentStep === 1 && <StepTreasurySetup form={form} />}
               {currentStep === 2 && <StepTreasurySize form={form} />}
               {currentStep === 3 && <StepAssetTypes form={form} />}
-              {currentStep === 4 && <StepTrust form={form} />}
-              {currentStep === 5 && <StepReview data={formData} />}
+              {currentStep === 4 && <StepReview data={formData} />}
             </motion.div>
           </AnimatePresence>
 
@@ -254,7 +246,6 @@ function StepIdentity({ form }: { form: any }) {
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-2xl text-fgd-1 mb-2">Fund Identity</h2>
-        <p className="text-fgd-3 text-sm">These handles help Ride and future riders contact your fund.</p>
       </div>
       <InputField label="Fund Name" placeholder="e.g. Alpha Sigma Capital" {...register("fundName")} error={errors.fundName} />
       <InputField label="Telegram Handle" placeholder="@handle" {...register("telegram")} error={errors.telegram} />
@@ -298,7 +289,6 @@ function StepTreasurySetup({ form }: { form: any }) {
           onClick={() => {
             setValue("treasuryType", "fixed_treasury");
             setValue("raiseType", undefined);
-            setValue("tickerSymbol", "");
             setValue("tokenNotes", "");
           }}
           className={cn(
@@ -326,7 +316,6 @@ function StepTreasurySetup({ form }: { form: any }) {
               </label>
             </div>
           </div>
-          <InputField label="Desired Ticker Symbol" placeholder="$TICKER" {...register("tickerSymbol")} />
           <TextAreaField label="Optional Notes" placeholder="Any additional context about the token launch" {...register("tokenNotes")} />
         </motion.div>
       )}
@@ -469,24 +458,6 @@ function StepAssetTypes({ form }: { form: any }) {
   );
 }
 
-function StepTrust({ form }: { form: any }) {
-  const { register, formState: { errors } } = form;
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">Why should people trust your fund?</h2>
-        <p className="text-fgd-3 text-sm">Tell riders about your experience, community, investing philosophy, or why your fund deserves access to Ride capital.</p>
-      </div>
-
-      <TextAreaField 
-        placeholder="Example: We manage an active Solana community, have a track record of trading liquid assets, and want to create a transparent public fund around high-conviction calls."
-        {...register("trustReason")}
-        error={errors.trustReason}
-      />
-    </div>
-  );
-}
-
 function StepReview({ data }: { data: FormData }) {
   return (
     <div className="space-y-8">
@@ -507,7 +478,6 @@ function StepReview({ data }: { data: FormData }) {
           {data.treasuryType === 'token_launch' ? (
             <>
               <ReviewRow label="Raise" value={data.raiseType} />
-              <ReviewRow label="Ticker" value={data.tickerSymbol || 'None'} />
             </>
           ) : (
             <>
@@ -524,9 +494,6 @@ function StepReview({ data }: { data: FormData }) {
           )}
         </ReviewSection>
 
-        <ReviewSection title="Trust">
-          <p className="text-sm text-fgd-2 whitespace-pre-wrap">{data.trustReason}</p>
-        </ReviewSection>
       </div>
     </div>
   );
