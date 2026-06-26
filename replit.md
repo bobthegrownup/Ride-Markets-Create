@@ -1,6 +1,6 @@
-# [Project name]
+# Ride Markets — Create a Ride Fund
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A multi-step application page where prospective fund creators submit a request to launch a new Ride treasury/fund, styled to match the Ride Markets design system.
 
 ## Run & Operate
 

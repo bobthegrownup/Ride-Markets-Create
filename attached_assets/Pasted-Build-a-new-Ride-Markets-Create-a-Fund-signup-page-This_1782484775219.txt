@@ -1,0 +1,159 @@
+Build a new Ride Markets “Create a Fund” signup page.
+
+This page must look native to the existing Ride Markets app and follow the Ride Markets Visual Design System below exactly. Do not invent a new style.
+
+Core goal:
+Prospective fund creators submit an application to launch a new Ride fund.
+
+Visual rules:
+
+* Dark, sharp, terminal-meets-trading-floor.
+* Near-black background using bg-bkg-1.
+* Cards/panels use bg-bkg-2, raised surfaces use bg-bkg-3, hover/borders use bg-bkg-4.
+* Use text-fgd-1, text-fgd-2, text-fgd-3, text-fgd-4.
+* Use text-active / bg-active only for brand CTAs and focus states.
+* Do not use orange for outcomes.
+* Green is only for YES / win / profit / up.
+* Red is only for NO / loss / down.
+* Amber/warning is for caution.
+* Use Inter for body text.
+* Use Tomorrow / font-display for headings, labels, numbers, buttons.
+* Labels must use: font-display text-sm uppercase tracking-[0.12em] text-fgd-1.
+* Use chamfered corners, not rounded corners.
+* Prefer chamfer, chamfer-md, chamfer-lg, chamfer-xl.
+* Avoid rounded-* except for avatars/logos.
+* Buttons must use the existing RaisedButton / RaisedButtonLink pattern if available.
+* Primary CTA should feel like the existing hard-shadow orange Ride button.
+* Use Phosphor icons through the local Icon wrapper if available.
+* Motion should be subtle: animate-fade-up, animate-fade-in, animate-scale-in, stagger classes, and fast transitions.
+
+Page title:
+“Create a Ride Fund”
+
+Subtitle:
+“Launch a treasury people can back, fade, and ride with.”
+
+Primary CTA copy:
+“Submit Fund Application”
+
+Form structure:
+Create a polished multi-step form with a progress indicator. Each step should feel like a Ride product screen, not a generic form.
+
+Step 1 — Fund Identity
+
+Fields:
+
+* Fund Name
+* Telegram handle
+* X / Twitter handle
+
+Helper text:
+“These handles help Ride and future riders contact your fund.”
+
+Step 2 — Treasury Setup
+
+Question:
+“How will your treasury be created?”
+
+Use two large selectable chamfered cards.
+
+Card 1:
+Title: “Token Launch”
+Badge: “Recommended”
+Explainer:
+“Launch a capped or uncapped token raise that is redeemable for the equivalent treasury value. In most cases, this token is used for the bond.”
+
+When selected, show:
+
+* Raise type: Capped / Uncapped
+* Desired ticker symbol
+* Optional notes
+
+Card 2:
+Title: “Fixed Treasury”
+Explainer:
+“Deposit a fixed amount that becomes the starting treasury value. Access rights can be assigned to addresses, NFT holders, or opened to the public.”
+
+When selected, show:
+
+* Access rights: Public / Wallet Allowlist / NFT Holders
+* If Wallet Allowlist: textarea for wallet addresses
+* If NFT Holders: collection name or mint address
+
+Step 3 — Treasury Size
+
+Create an interactive slider from $5k to $200k+.
+
+Show the selected value prominently above the slider using font-display.
+
+Dynamic labels:
+
+* $5k = Experimental Fund
+* $20k = Small Fund
+* $50k = Growing Fund
+* $100k = Established Fund
+* $200k+ = Institutional Fund
+
+Make the slider feel like a trading/risk control, not a generic browser slider.
+
+Step 4 — Asset Types
+
+Question:
+“What assets will this fund trade?”
+
+Use multiple-choice chamfered cards.
+
+Options:
+
+* Top 10 Crypto
+* Tokenized Equities
+* Ownership Coins
+* Jupiter Strict List — badge as “Recommended”
+* Other / Custom Basket
+
+If Other is selected, show:
+Textarea label:
+“Describe your custom basket.”
+
+Suggested placeholders:
+“AI tokens, gaming, DePIN, meme coins, RWA, or your own curated basket.”
+
+Step 5 — Trust & Review
+
+Required question:
+“Why should people trust your fund?”
+
+Helper text:
+“Tell riders about your experience, community, investing philosophy, or why your fund deserves access to Ride capital.”
+
+Textarea placeholder:
+“Example: We manage an active Solana community, have a track record of trading liquid assets, and want to create a transparent public fund around high-conviction calls.”
+
+Final review screen:
+Show a clean summary of all answers before submission.
+Use Ride-style cards and uppercase labels.
+Do not show it as a plain JSON dump.
+
+Submit success state:
+Title:
+“Application submitted.”
+
+Body:
+“Ride will review your fund and contact you through the handles provided.”
+
+Optional success CTA:
+“Back to Ride”
+
+Implementation requirements:
+
+* Responsive and mobile-friendly.
+* Smooth transitions between steps.
+* Required field validation.
+* Conditional fields based on treasury setup and asset choices.
+* Preserve state when moving back and forward.
+* Store submissions locally for now, or create a clean placeholder endpoint that can later be wired to Google Sheets, Supabase, or the Ride backend.
+* Do not use generic form styling.
+* Do not use rounded cards.
+* Do not hardcode hex colors in components.
+* Reuse existing Ride tokens, components, button styles, icons, and animation utilities wherever possible.
+* The finished page should look like it was already part of ride.markets.

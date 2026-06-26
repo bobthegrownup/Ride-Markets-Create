@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Create a Ride Fund"
+version = "1.0.0"
+id = "artifacts/ride-fund"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 20264
+
+[services.development]
+run = "pnpm --filter @workspace/ride-fund run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ride-fund", "run", "build" ]
+publicDir = "artifacts/ride-fund/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20264"
+BASE_PATH = "/"
