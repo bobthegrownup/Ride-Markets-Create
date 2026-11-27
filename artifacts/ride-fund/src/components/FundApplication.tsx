@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { useForm, Controller } from "react-hook-form";
+import React, { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { motion, AnimatePresence } from "framer-motion";
@@ -7,154 +7,178 @@ import { RaisedButton } from "@/components/RaisedButton";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/utils";
 
-// --- Schema ---
 const formSchema = z.object({
-  fundName: z.string().min(1, "Fund name is required"),
-  telegram: z.string().min(1, "Telegram handle is required"),
-  twitter: z.string().min(1, "Twitter handle is required"),
-  
-  treasuryType: z.enum(["token_launch", "fixed_treasury"]),
-  raiseType: z.enum(["capped", "uncapped"]).optional(),
-  tokenNotes: z.string().optional(),
-  accessRights: z.enum(["public", "wallet_allowlist", "nft_holders"]).optional(),
-  walletAddresses: z.string().optional(),
-  nftCollection: z.string().optional(),
-
-  treasurySize: z.number().min(5000).max(200000),
-
-  assetTypes: z.array(z.string()).min(1, "Select at least one asset type"),
-  customBasket: z.string().optional(),
+  contactMethod: z.enum(["telegram", "x"]),
+  contactHandle: z.string().trim().min(1, "Enter your handle"),
+  sourceOfFunds: z.enum(["deposits", "token_launch"]).optional(),
+  accessRights: z.array(z.enum(["public", "private_whitelisted", "gated", "unknown"])),
+  tiered: z.boolean(),
+  assetTypes: z.array(z.enum(["blue_chip", "tokenized_equities", "ownership_coins", "jupiter_strict", "other", "unknown"])),
+  customBasket: z.string(),
+  liquidityMinimum: z.number().min(0, "Enter a value of 0 or more"),
+  slippageMaximum: z.number().min(0, "Enter a value of 0 or more").max(100, "Use a percentage from 0 to 100"),
+  maximumTradeSize: z.number().min(0.1, "Enter a value above 0").max(100, "Maximum is 100%"),
+  minimumCollateralAmount: z.number().min(0, "Enter a value of 0 or more"),
+  collateralType: z.enum(["usdc", "spl_token"]),
+  automaticLiquidation: z.boolean(),
+  liquidationMultiplier: z.number().min(1).max(10),
 }).superRefine((data, ctx) => {
-  if (data.treasuryType === "token_launch") {
-    if (!data.raiseType) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["raiseType"], message: "Select a raise type" });
-    }
+  if (!data.sourceOfFunds) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["sourceOfFunds"], message: "Choose a source of funds" });
   }
-  if (data.treasuryType === "fixed_treasury") {
-    if (!data.accessRights) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["accessRights"], message: "Select access rights" });
-    }
-    if (data.accessRights === "wallet_allowlist" && (!data.walletAddresses || data.walletAddresses.trim().length === 0)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["walletAddresses"], message: "Provide at least one wallet address" });
-    }
-    if (data.accessRights === "nft_holders" && (!data.nftCollection || data.nftCollection.trim().length === 0)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nftCollection"], message: "Provide a collection name or mint address" });
-    }
+  if (data.accessRights.length === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["accessRights"], message: "Choose at least one access option" });
   }
-  if (data.assetTypes.includes("other") && (!data.customBasket || data.customBasket.trim().length === 0)) {
+  if (data.assetTypes.length === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["assetTypes"], message: "Choose at least one asset type" });
+  }
+  if (data.assetTypes.includes("other") && !data.customBasket.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["customBasket"], message: "Describe your custom basket" });
   }
 });
 
 type FormData = z.infer<typeof formSchema>;
+const STORAGE_KEY = "ride_vault_walkthrough_v2";
+const STEPS = ["Identity", "Source", "Access", "Assets", "Advanced", "Trade dynamics", "Review"];
 
-const STORAGE_KEY = "ride_fund_application";
-
-const defaultValues: Partial<FormData> = {
-  treasurySize: 50000,
+const defaultValues: FormData = {
+  contactMethod: "telegram",
+  contactHandle: "",
+  accessRights: [],
+  tiered: false,
   assetTypes: [],
+  customBasket: "",
+  liquidityMinimum: 0,
+  slippageMaximum: 1,
+  maximumTradeSize: 10,
+  minimumCollateralAmount: 0,
+  collateralType: "usdc",
+  automaticLiquidation: false,
+  liquidationMultiplier: 1,
 };
 
-const STEPS = ["Identity", "Setup", "Size", "Assets", "Review"];
+function readDraft(): FormData {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return defaultValues;
+    const parsed = JSON.parse(saved) as Partial<FormData>;
+    return {
+      ...defaultValues,
+      ...parsed,
+      contactMethod: parsed.contactMethod === "x" ? "x" : "telegram",
+      sourceOfFunds: undefined,
+      accessRights: Array.isArray(parsed.accessRights) ? parsed.accessRights.filter((item) =>
+        ["public", "private_whitelisted", "gated", "unknown"].includes(item),
+      ) as FormData["accessRights"] : [],
+      assetTypes: Array.isArray(parsed.assetTypes) ? parsed.assetTypes.filter((item) =>
+        ["blue_chip", "tokenized_equities", "ownership_coins", "jupiter_strict", "other", "unknown"].includes(item),
+      ) as FormData["assetTypes"] : [],
+      customBasket: typeof parsed.customBasket === "string" ? parsed.customBasket : "",
+      tiered: Boolean(parsed.tiered),
+      automaticLiquidation: Boolean(parsed.automaticLiquidation),
+      collateralType: parsed.collateralType === "spl_token" ? "spl_token" : "usdc",
+      liquidationMultiplier: typeof parsed.liquidationMultiplier === "number" ? parsed.liquidationMultiplier : 1,
+    };
+  } catch {
+    return defaultValues;
+  }
+}
 
 export function FundApplication() {
   const [currentStep, setCurrentStep] = useState(0);
-  const [isSubmitted, setIsSubmitted] = useState(false);
-
+  const [isComplete, setIsComplete] = useState(false);
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
-    defaultValues: (() => {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        try {
-          return { ...defaultValues, ...JSON.parse(saved) };
-        } catch (e) {
-          return defaultValues;
-        }
-      }
-      return defaultValues;
-    })(),
+    defaultValues: readDraft(),
+    mode: "onSubmit",
   });
-
-  const { watch, handleSubmit, control, formState: { errors }, trigger } = form;
+  const { watch, handleSubmit, register, setValue, getValues, trigger, formState: { errors } } = form;
   const formData = watch();
 
   useEffect(() => {
     const subscription = watch((value) => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+      } catch {
+        // Draft persistence is best-effort when browser storage is unavailable.
+      }
     });
     return () => subscription.unsubscribe();
   }, [watch]);
 
-  const handleNext = async () => {
-    let fieldsToValidate: (keyof FormData)[] = [];
-    if (currentStep === 0) fieldsToValidate = ["fundName", "telegram", "twitter"];
-    else if (currentStep === 1) {
-      const treasuryType = form.getValues("treasuryType");
-      fieldsToValidate = ["treasuryType"];
-      if (treasuryType === "token_launch") fieldsToValidate.push("raiseType");
-      else if (treasuryType === "fixed_treasury") fieldsToValidate.push("accessRights", "walletAddresses", "nftCollection");
+  const validateStep = async () => {
+    const fields: (keyof FormData)[][] = [
+      ["contactMethod", "contactHandle"],
+      ["sourceOfFunds"],
+      ["accessRights"],
+      ["assetTypes", "customBasket"],
+      ["liquidityMinimum", "slippageMaximum"],
+      ["maximumTradeSize", "minimumCollateralAmount", "collateralType", "automaticLiquidation", "liquidationMultiplier"],
+      [],
+    ];
+    const valid = await trigger(fields[currentStep]);
+    if (!valid) return;
+    if (currentStep === 1 && getValues("sourceOfFunds") === "token_launch") {
+      window.location.assign("https://www.ride.markets/launchpad");
+      return;
     }
-    else if (currentStep === 2) fieldsToValidate = ["treasurySize"];
-    else if (currentStep === 3) fieldsToValidate = ["assetTypes", "customBasket"];
+    setCurrentStep((step) => Math.min(step + 1, STEPS.length - 1));
+  };
 
-    const isStepValid = await trigger(fieldsToValidate);
-    if (isStepValid) {
-      setCurrentStep((prev) => Math.min(prev + 1, STEPS.length - 1));
+  const toggleListValue = (field: "accessRights" | "assetTypes", value: string) => {
+    const current = getValues(field) as string[];
+    const updated = current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+    setValue(field, updated as FormData[typeof field], { shouldDirty: true, shouldValidate: true });
+    if (field === "assetTypes" && value === "other" && current.includes("other")) {
+      setValue("customBasket", "", { shouldDirty: true });
     }
   };
 
-  const handleBack = () => {
-    setCurrentStep((prev) => Math.max(prev - 1, 0));
+  const completeWalkthrough = () => {
+    setIsComplete(true);
   };
 
-  const onSubmit = (data: FormData) => {
-    console.log("Submitting:", data);
-    localStorage.removeItem(STORAGE_KEY);
-    setIsSubmitted(true);
-  };
-
-  if (isSubmitted) {
+  if (isComplete) {
     return (
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        className="bg-bkg-2 p-8 chamfer-lg border border-bkg-4 text-center space-y-6"
+        className="bg-bkg-2 p-8 md:p-10 chamfer-lg border border-bkg-4 text-center space-y-6"
       >
-        <div className="w-16 h-16 bg-bkg-3 rounded-full flex items-center justify-center mx-auto mb-4">
+        <div className="w-16 h-16 bg-bkg-3 flex items-center justify-center mx-auto chamfer">
           <Icon name="CheckCircle" className="w-8 h-8 text-success" />
         </div>
-        <h2 className="font-display text-3xl font-bold text-fgd-1">Application Submitted</h2>
+        <p className="label text-active">Walkthrough complete</p>
+        <h2 className="font-display text-3xl font-bold text-fgd-1">You’ve mapped the choices.</h2>
         <p className="text-fgd-2 max-w-md mx-auto">
-          Ride will review your fund and contact you through the handles provided.
+          Nothing here has been submitted or locked in. Your draft stays saved in this browser, ready to revisit.
         </p>
-        <div className="pt-8">
-          <RaisedButton onClick={() => { setIsSubmitted(false); setCurrentStep(0); form.reset(defaultValues); }}>
-            Back to Ride
-          </RaisedButton>
-        </div>
+        <RaisedButton data-testid="button-revisit-walkthrough" onClick={() => { setIsComplete(false); setCurrentStep(0); }}>
+          Revisit walkthrough
+        </RaisedButton>
       </motion.div>
     );
   }
 
   return (
     <div className="space-y-8">
-      {/* Progress */}
-      <div className="flex items-center justify-between gap-2 mb-8">
+      <div className="border-l-2 border-active pl-4 py-1">
+        <p className="font-display text-sm uppercase tracking-[0.12em] text-active mb-1">A guided vault walkthrough</p>
+        <p className="text-fgd-2 text-sm leading-relaxed">
+          Your selections are not final. This walkthrough helps you understand how a Ride vault works and the choices you’ll need to make.
+        </p>
+      </div>
+      <div className="flex md:hidden items-center justify-between font-display text-xs uppercase tracking-wider text-fgd-3" aria-live="polite">
+        <span>Step {currentStep + 1} of {STEPS.length}</span>
+        <span className="text-active">{STEPS[currentStep]}</span>
+      </div>
+      <div className="flex items-center justify-between gap-2">
         {STEPS.map((step, idx) => (
-          <div key={step} className="flex-1 space-y-2">
+          <div key={step} className="flex-1 space-y-2 min-w-0">
             <div className="h-1 bg-bkg-3 w-full chamfer">
-              <div 
-                className={cn(
-                  "h-full transition-all duration-500 chamfer", 
-                  idx <= currentStep ? "bg-active" : "bg-transparent"
-                )}
-              />
+              <div className={cn("h-full transition-all duration-500 chamfer", idx <= currentStep ? "bg-active" : "bg-transparent")} />
             </div>
-            <div className={cn(
-              "font-display text-xs uppercase tracking-widest",
-              idx === currentStep ? "text-active" : idx < currentStep ? "text-fgd-3" : "text-bkg-4"
-            )}>
+            <div className={cn("hidden md:block font-display text-[10px] sm:text-xs uppercase tracking-wider truncate", idx === currentStep ? "text-active" : idx < currentStep ? "text-fgd-3" : "text-bkg-4")}>
               {step}
             </div>
           </div>
@@ -162,42 +186,39 @@ export function FundApplication() {
       </div>
 
       <div className="bg-bkg-2 p-6 md:p-10 chamfer-lg border border-bkg-4 shadow-xl">
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
+        <form onSubmit={handleSubmit(completeWalkthrough)} className="space-y-8">
           <AnimatePresence mode="wait">
             <motion.div
               key={currentStep}
-              initial={{ opacity: 0, x: 20 }}
+              initial={{ opacity: 0, x: 16 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
+              exit={{ opacity: 0, x: -16 }}
               transition={{ duration: 0.2 }}
             >
-              {currentStep === 0 && <StepIdentity form={form} />}
-              {currentStep === 1 && <StepTreasurySetup form={form} />}
-              {currentStep === 2 && <StepTreasurySize form={form} />}
-              {currentStep === 3 && <StepAssetTypes form={form} />}
-              {currentStep === 4 && <StepReview data={formData} />}
+              {currentStep === 0 && <StepIdentity register={register} watch={watch} setValue={setValue} errors={errors} />}
+              {currentStep === 1 && <StepSource watch={watch} setValue={setValue} errors={errors} />}
+              {currentStep === 2 && <StepAccess data={formData} toggle={toggleListValue} setValue={setValue} errors={errors} />}
+              {currentStep === 3 && <StepAssets data={formData} toggle={toggleListValue} register={register} errors={errors} />}
+              {currentStep === 4 && <StepAdvanced register={register} errors={errors} />}
+              {currentStep === 5 && <StepDynamics register={register} watch={watch} setValue={setValue} errors={errors} />}
+              {currentStep === 6 && <StepReview data={formData} />}
             </motion.div>
           </AnimatePresence>
-
-          <div className="flex justify-between items-center pt-8 border-t border-bkg-3">
+          <div className="flex justify-between items-center gap-3 pt-8 border-t border-bkg-3">
             <RaisedButton
               type="button"
               variant="secondary"
-              onClick={handleBack}
+              onClick={() => setCurrentStep((step) => Math.max(step - 1, 0))}
+              data-testid="button-back"
               disabled={currentStep === 0}
               className={currentStep === 0 ? "opacity-0 pointer-events-none" : ""}
             >
               Back
             </RaisedButton>
-
             {currentStep < STEPS.length - 1 ? (
-              <RaisedButton type="button" onClick={handleNext}>
-                Continue
-              </RaisedButton>
+              <RaisedButton type="button" data-testid="button-continue" onClick={validateStep}>Continue</RaisedButton>
             ) : (
-              <RaisedButton type="submit">
-                Submit Fund Application
-              </RaisedButton>
+              <RaisedButton type="submit" data-testid="button-complete-walkthrough">Complete walkthrough</RaisedButton>
             )}
           </div>
         </form>
@@ -206,316 +227,288 @@ export function FundApplication() {
   );
 }
 
-// --- Steps Components ---
-
-function InputField({ label, error, ...props }: any) {
+function InputField({ label, error, hint, ...props }: any) {
+  const fieldId = props.id ?? `input-${String(label).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
   return (
     <div className="space-y-2">
-      <label className="label block">{label}</label>
-      <input 
-        className={cn(
-          "w-full bg-bkg-1 border border-bkg-4 chamfer px-4 py-3 text-fgd-1 focus:outline-none focus:border-active transition-colors",
-          error && "border-danger"
-        )}
+      <label className="label block" htmlFor={fieldId}>{label}</label>
+      <input
+        id={fieldId}
+        data-testid={props["data-testid"] ?? fieldId}
+        className={cn("w-full bg-bkg-1 border border-bkg-4 chamfer px-4 py-3 text-fgd-1 focus:outline-none focus:border-active transition-colors", error && "border-danger")}
         {...props}
       />
-      {error && <p className="text-danger text-sm mt-1">{error.message}</p>}
+      {hint && <p className="text-fgd-3 text-sm">{hint}</p>}
+      {error && <p className="text-danger text-sm">{error.message}</p>}
     </div>
   );
 }
 
 function TextAreaField({ label, error, ...props }: any) {
+  const fieldId = props.id ?? `textarea-${String(label).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
   return (
     <div className="space-y-2">
-      <label className="label block">{label}</label>
-      <textarea 
-        className={cn(
-          "w-full bg-bkg-1 border border-bkg-4 chamfer px-4 py-3 text-fgd-1 min-h-[120px] focus:outline-none focus:border-active transition-colors resize-none",
-          error && "border-danger"
-        )}
-        {...props}
-      />
-      {error && <p className="text-danger text-sm mt-1">{error.message}</p>}
+      <label className="label block" htmlFor={fieldId}>{label}</label>
+      <textarea id={fieldId} data-testid={props["data-testid"] ?? fieldId} className={cn("w-full bg-bkg-1 border border-bkg-4 chamfer px-4 py-3 text-fgd-1 min-h-[120px] focus:outline-none focus:border-active transition-colors resize-y", error && "border-danger")} {...props} />
+      {error && <p className="text-danger text-sm">{error.message}</p>}
     </div>
   );
 }
 
-function StepIdentity({ form }: { form: any }) {
-  const { register, formState: { errors } } = form;
+function OptionCard({ selected, onClick, title, description }: { selected: boolean; onClick: () => void; title: string; description?: string }) {
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">Fund Identity</h2>
-      </div>
-      <InputField label="Fund Name" placeholder="e.g. Alpha Sigma Capital" {...register("fundName")} error={errors.fundName} />
-      <InputField label="Telegram Handle" placeholder="@handle" {...register("telegram")} error={errors.telegram} />
-      <InputField label="X / Twitter Handle" placeholder="@handle" {...register("twitter")} error={errors.twitter} />
-    </div>
+    <button type="button" onClick={onClick} aria-pressed={selected} className={cn(
+      "w-full text-left p-5 border chamfer transition-colors",
+      selected ? "border-active bg-active/5" : "border-bkg-4 bg-bkg-1 hover:border-bkg-3",
+    )} data-testid={`option-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`}>
+      <span className="flex items-center justify-between gap-3">
+        <span className="font-display text-fgd-1">{title}</span>
+        <span className={cn("w-4 h-4 border flex-shrink-0", selected ? "border-active bg-active" : "border-bkg-4")} />
+      </span>
+      {description && <span className="block text-fgd-3 text-sm mt-2 leading-relaxed">{description}</span>}
+    </button>
   );
 }
 
-function StepTreasurySetup({ form }: { form: any }) {
-  const { watch, setValue, register } = form;
-  const treasuryType = watch("treasuryType");
-  const accessRights = watch("accessRights");
-
+function StepIdentity({ register, watch, setValue, errors }: any) {
+  const method = watch("contactMethod");
   return (
-    <div className="space-y-6">
+    <section className="space-y-6">
       <div>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">How will your treasury be created?</h2>
+        <p className="label text-active mb-2">01 / Identity</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">Where can we reach you?</h2>
+        <p className="text-fgd-3 text-sm">Choose one contact channel and share the handle you use there.</p>
       </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div 
-          onClick={() => {
-            setValue("treasuryType", "token_launch");
-            setValue("accessRights", undefined);
-            setValue("walletAddresses", "");
-            setValue("nftCollection", "");
-          }}
-          className={cn(
-            "p-6 border chamfer cursor-pointer transition-all",
-            treasuryType === "token_launch" ? "border-active bg-bkg-3" : "border-bkg-4 bg-bkg-1 hover:border-bkg-3"
-          )}
-        >
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-display text-lg text-fgd-1">Token Launch</h3>
-            <span className="bg-active/20 text-active text-xs px-2 py-1 uppercase tracking-wider font-display font-semibold">Recommended</span>
-          </div>
-          <p className="text-fgd-3 text-sm">Launch a capped or uncapped token raise that is redeemable for the equivalent treasury value. In most cases, this token is used for the bond.</p>
-        </div>
-
-        <div 
-          onClick={() => {
-            setValue("treasuryType", "fixed_treasury");
-            setValue("raiseType", undefined);
-            setValue("tokenNotes", "");
-          }}
-          className={cn(
-            "p-6 border chamfer cursor-pointer transition-all",
-            treasuryType === "fixed_treasury" ? "border-active bg-bkg-3" : "border-bkg-4 bg-bkg-1 hover:border-bkg-3"
-          )}
-        >
-          <h3 className="font-display text-lg text-fgd-1 mb-2">Fixed Treasury</h3>
-          <p className="text-fgd-3 text-sm">Deposit a fixed amount that becomes the starting treasury value. Access rights can be assigned to addresses, NFT holders, or opened to the public.</p>
-        </div>
-      </div>
-
-      {treasuryType === "token_launch" && (
-        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="space-y-4 pt-4 border-t border-bkg-3">
-          <div className="space-y-2">
-            <label className="label block">Raise Type</label>
-            <div className="flex gap-4">
-              <label className="flex items-center gap-2 text-fgd-2 cursor-pointer">
-                <input type="radio" value="capped" {...register("raiseType")} className="accent-active bg-bkg-1 border-bkg-4" />
-                Capped
-              </label>
-              <label className="flex items-center gap-2 text-fgd-2 cursor-pointer">
-                <input type="radio" value="uncapped" {...register("raiseType")} className="accent-active bg-bkg-1 border-bkg-4" />
-                Uncapped
-              </label>
-            </div>
-          </div>
-          <TextAreaField label="Optional Notes" placeholder="Any additional context about the token launch" {...register("tokenNotes")} />
-        </motion.div>
-      )}
-
-      {treasuryType === "fixed_treasury" && (
-        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="space-y-4 pt-4 border-t border-bkg-3">
-          <div className="space-y-2">
-            <label className="label block">Access Rights</label>
-            <select 
-              className="w-full bg-bkg-1 border border-bkg-4 chamfer px-4 py-3 text-fgd-1 focus:outline-none focus:border-active appearance-none"
-              {...register("accessRights", {
-                onChange: () => {
-                  setValue("walletAddresses", "");
-                  setValue("nftCollection", "");
-                },
-              })}
-            >
-              <option value="">Select access rights...</option>
-              <option value="public">Public</option>
-              <option value="wallet_allowlist">Wallet Allowlist</option>
-              <option value="nft_holders">NFT Holders</option>
-            </select>
-          </div>
-          
-          {accessRights === "wallet_allowlist" && (
-            <TextAreaField label="Wallet Addresses" placeholder="0x..., 0x..." {...register("walletAddresses")} />
-          )}
-          {accessRights === "nft_holders" && (
-            <InputField label="Collection Name or Mint Address" placeholder="e.g. Mad Lads or 0x..." {...register("nftCollection")} />
-          )}
-        </motion.div>
-      )}
-    </div>
-  );
-}
-
-function StepTreasurySize({ form }: { form: any }) {
-  const { watch, setValue } = form;
-  const size = watch("treasurySize");
-
-  const getLabel = (val: number) => {
-    if (val < 20000) return "Experimental Fund";
-    if (val < 50000) return "Small Fund";
-    if (val < 100000) return "Growing Fund";
-    if (val < 200000) return "Established Fund";
-    return "Institutional Fund";
-  };
-
-  return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">Target Treasury Size</h2>
-        <p className="text-fgd-3 text-sm">Select your initial funding goal.</p>
-      </div>
-
-      <div className="text-center py-8">
-        <div className="font-display text-active text-6xl font-bold tracking-tighter mb-2">
-          ${size >= 200000 ? "200k+" : size.toLocaleString()}
-        </div>
-        <div className="label text-fgd-2">{getLabel(size)}</div>
-      </div>
-
-      <div className="relative pt-4 pb-8">
-        <input 
-          type="range" 
-          min={5000} 
-          max={200000} 
-          step={5000}
-          value={size}
-          onChange={(e) => setValue("treasurySize", parseInt(e.target.value))}
-          className="w-full h-2 bg-bkg-3 rounded-none appearance-none cursor-pointer accent-active outline-none focus:outline-none"
-          style={{
-            background: `linear-gradient(to right, var(--color-active) ${((size - 5000) / 195000) * 100}%, var(--color-bkg-3) ${((size - 5000) / 195000) * 100}%)`
-          }}
-        />
-        {/* Custom styling for the slider thumb is tricky across browsers, utilizing generic styling for now or we could build a custom track */}
-        <div className="flex justify-between mt-4 text-xs font-display text-fgd-4">
-          <span>$5k</span>
-          <span>$100k</span>
-          <span>$200k+</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function StepAssetTypes({ form }: { form: any }) {
-  const { watch, setValue, formState: { errors } } = form;
-  const assetTypes = watch("assetTypes") || [];
-  
-  const options = [
-    { id: "top10", label: "Top 10 Crypto" },
-    { id: "tokenized_equities", label: "Tokenized Equities" },
-    { id: "ownership_coins", label: "Ownership Coins" },
-    { id: "jupiter_strict", label: "Jupiter Strict List", recommended: true },
-    { id: "other", label: "Other / Custom Basket" }
-  ];
-
-  const toggleOption = (id: string) => {
-    if (assetTypes.includes(id)) {
-      setValue("assetTypes", assetTypes.filter((a: string) => a !== id));
-    } else {
-      setValue("assetTypes", [...assetTypes, id]);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">What assets will this fund trade?</h2>
-        {errors.assetTypes && <p className="text-danger text-sm">{errors.assetTypes.message}</p>}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {options.map(opt => (
-          <div 
-            key={opt.id}
-            onClick={() => toggleOption(opt.id)}
-            className={cn(
-              "p-4 border chamfer cursor-pointer flex items-center justify-between transition-colors",
-              assetTypes.includes(opt.id) ? "border-active bg-active/5 text-active" : "border-bkg-4 bg-bkg-1 hover:border-bkg-3 text-fgd-2"
-            )}
-          >
-            <span className="font-display font-medium tracking-wide">{opt.label}</span>
-            {opt.recommended && <span className="text-[10px] bg-active/20 text-active px-2 py-0.5 uppercase tracking-widest font-display">Recommended</span>}
-          </div>
+      <div className="grid grid-cols-2 gap-3">
+        {(["telegram", "x"] as const).map((choice) => (
+          <button key={choice} type="button" data-testid={`button-contact-${choice}`} onClick={() => setValue("contactMethod", choice, { shouldDirty: true, shouldValidate: true })} aria-pressed={method === choice} className={cn(
+            "p-4 border chamfer font-display uppercase tracking-wider text-sm transition-colors",
+            method === choice ? "border-active text-active bg-active/5" : "border-bkg-4 text-fgd-3 hover:border-bkg-3",
+          )}>
+            {choice === "telegram" ? "Telegram" : "X / Twitter"}
+          </button>
         ))}
       </div>
+      <input type="hidden" {...register("contactMethod")} />
+      <InputField
+        label={method === "telegram" ? "Telegram handle" : "X / Twitter handle"}
+        placeholder="@yourhandle"
+        autoComplete="off"
+        {...register("contactHandle")}
+        error={errors.contactHandle}
+      />
+    </section>
+  );
+}
 
-      {assetTypes.includes("other") && (
-        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="pt-4">
-          <TextAreaField 
-            label="Describe your custom basket" 
-            placeholder="AI tokens, gaming, DePIN, meme coins, RWA, or your own curated basket."
-            {...form.register("customBasket")}
-          />
+function StepSource({ watch, setValue, errors }: any) {
+  const source = watch("sourceOfFunds");
+  const choose = (value: "deposits" | "token_launch") => {
+    setValue("sourceOfFunds", value, { shouldDirty: true, shouldValidate: true });
+  };
+  return (
+    <section className="space-y-6">
+      <div>
+        <p className="label text-active mb-2">02 / Source of funds</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">Where will the funds come from?</h2>
+        <p className="text-fgd-3 text-sm">Choose the path that best describes your starting point.</p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <OptionCard selected={source === "deposits"} onClick={() => choose("deposits")} title="Deposits" description="You already have the funds and want to deposit them into a vault." />
+        <OptionCard selected={source === "token_launch"} onClick={() => choose("token_launch")} title="Token launch" description="You want to raise funds. Continue on Ride’s launchpad." />
+      </div>
+      {errors.sourceOfFunds && <p className="text-danger text-sm">{errors.sourceOfFunds.message}</p>}
+    </section>
+  );
+}
+
+function StepAccess({ data, toggle, setValue, errors }: any) {
+  const options = [
+    ["public", "Public", "Anyone can access trading for the vault."],
+    ["private_whitelisted", "Private Whitelisted", "Access is limited to a selected group."],
+    ["gated", "Gated", "Access depends on an eligibility condition."],
+    ["unknown", "I don't know", "Explore the options before deciding."],
+  ];
+  return (
+    <section className="space-y-6">
+      <div>
+        <p className="label text-active mb-2">03 / Access rights</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">Who gets to trade for the vault?</h2>
+        <p className="text-fgd-3 text-sm">Select every approach you want to understand; these choices are only exploratory.</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {options.map(([id, title, description]: string[]) => (
+          <OptionCard key={id} selected={data.accessRights.includes(id)} onClick={() => toggle("accessRights", id)} title={title} description={description} />
+        ))}
+      </div>
+      {errors.accessRights && <p className="text-danger text-sm">{errors.accessRights.message}</p>}
+      {data.accessRights.includes("gated") && (
+        <div className="border-l-2 border-active pl-4 py-1 text-sm text-fgd-3">
+          A gate can use an NFT, staking program, Ride's internal trading score, or another on-chain indicator.
+        </div>
+      )}
+      <label className="flex items-start gap-3 p-4 border border-bkg-4 bg-bkg-1 chamfer cursor-pointer">
+        <input type="checkbox" data-testid="checkbox-tiered" checked={data.tiered} onChange={(event) => setValue("tiered", event.target.checked, { shouldDirty: true })} className="mt-1 accent-[hsl(var(--active))]" />
+        <span>
+          <span className="block font-display text-fgd-1">Tiered access</span>
+          <span className="block text-sm text-fgd-3 mt-1">Each tier can have a different level of leverage available</span>
+        </span>
+      </label>
+    </section>
+  );
+}
+
+function StepAssets({ data, toggle, register, errors }: any) {
+  const options = [
+    ["blue_chip", "Blue chip crypto"],
+    ["tokenized_equities", "Tokenized Equities"],
+    ["ownership_coins", "Ownership Coins"],
+    ["jupiter_strict", "Jupiter Strict List"],
+    ["other", "Other / Custom Basket"],
+    ["unknown", "I don't know"],
+  ];
+  return (
+    <section className="space-y-6">
+      <div>
+        <p className="label text-active mb-2">04 / Assets</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">What assets will be traded?</h2>
+        <p className="text-fgd-3 text-sm">Pick any baskets you want to consider for this vault.</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {options.map(([id, title]: string[]) => (
+          <OptionCard key={id} selected={data.assetTypes.includes(id)} onClick={() => toggle("assetTypes", id)} title={title} />
+        ))}
+      </div>
+      {errors.assetTypes && <p className="text-danger text-sm">{errors.assetTypes.message}</p>}
+      {data.assetTypes.includes("other") && (
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+          <TextAreaField label="Describe your custom basket" placeholder="Share the assets or theme you have in mind." {...register("customBasket")} error={errors.customBasket} />
         </motion.div>
       )}
-    </div>
+    </section>
+  );
+}
+
+function StepAdvanced({ register, errors }: any) {
+  return (
+    <section className="space-y-6">
+      <div>
+        <p className="label text-active mb-2">05 / Advanced</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">Set some guardrails</h2>
+        <p className="text-fgd-3 text-sm">These controls help describe the operating boundaries you may want.</p>
+      </div>
+      <InputField label="Liquidity minimum" type="number" min="0" step="any" hint="Minimum liquidity threshold for the vault." {...register("liquidityMinimum", { valueAsNumber: true })} error={errors.liquidityMinimum} />
+      <InputField label="Slippage maximum (%)" type="number" min="0" max="100" step="any" hint="Maximum slippage you would allow per trade, expressed as a percentage." {...register("slippageMaximum", { valueAsNumber: true })} error={errors.slippageMaximum} />
+    </section>
+  );
+}
+
+function StepDynamics({ register, watch, setValue, errors }: any) {
+  const enabled = watch("automaticLiquidation");
+  const multiplier = watch("liquidationMultiplier");
+  return (
+    <section className="space-y-6">
+      <div>
+        <p className="label text-active mb-2">06 / Trade dynamics</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">Trade Dynamics</h2>
+        <p className="text-fgd-3 text-sm">Explore the sizing and collateral controls for a vault.</p>
+      </div>
+      <InputField label="Maximum trade size (% of the treasury)" type="number" min="0.1" max="100" step="any" {...register("maximumTradeSize", { valueAsNumber: true })} error={errors.maximumTradeSize} />
+      <InputField label="Minimum collateral amount" type="number" min="0" step="any" {...register("minimumCollateralAmount", { valueAsNumber: true })} error={errors.minimumCollateralAmount} />
+      <div className="space-y-2">
+        <label className="label block">Collateral type</label>
+        <select data-testid="select-collateral-type" className="w-full bg-bkg-1 border border-bkg-4 chamfer px-4 py-3 text-fgd-1 focus:outline-none focus:border-active" {...register("collateralType")}>
+          <option value="usdc">USDC</option>
+          <option value="spl_token">SPL Token</option>
+        </select>
+      </div>
+      <fieldset className="space-y-3">
+        <legend className="label mb-3">Automatic liquidation</legend>
+        <div className="grid grid-cols-2 gap-3">
+          {[true, false].map((value) => (
+            <button key={String(value)} type="button" aria-pressed={enabled === value} onClick={() => setValue("automaticLiquidation", value, { shouldDirty: true })} className={cn(
+              "p-3 border chamfer font-display uppercase tracking-wider text-sm",
+              enabled === value ? "border-active text-active bg-active/5" : "border-bkg-4 text-fgd-3 hover:border-bkg-3",
+            )} data-testid={`button-liquidation-${value ? "yes" : "no"}`}>{value ? "Yes" : "No"}</button>
+          ))}
+        </div>
+      </fieldset>
+      {enabled && (
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-3 border border-bkg-4 bg-bkg-1 p-5 chamfer">
+          <div className="flex justify-between items-center gap-4">
+            <label htmlFor="liquidation-multiplier" className="label">Liquidation threshold</label>
+            <span className="font-display text-active text-xl">{multiplier}x</span>
+          </div>
+          <input id="liquidation-multiplier" data-testid="slider-liquidation-multiplier" type="range" min="1" max="10" step="0.5" value={multiplier} onChange={(event) => setValue("liquidationMultiplier", Number(event.target.value), { shouldDirty: true })} className="w-full accent-[hsl(var(--active))]" />
+          <div className="flex justify-between text-xs text-fgd-3 font-display"><span>1x</span><span>5x</span><span>10x</span></div>
+          <p className="text-fgd-3 text-sm">Choose a threshold multiplier. The initial value is 1x.</p>
+        </motion.div>
+      )}
+    </section>
   );
 }
 
 function StepReview({ data }: { data: FormData }) {
+  const accessNames: Record<string, string> = { public: "Public", private_whitelisted: "Private Whitelisted", gated: "Gated", unknown: "I don't know" };
+  const assetNames: Record<string, string> = {
+    blue_chip: "Blue chip crypto",
+    tokenized_equities: "Tokenized Equities",
+    ownership_coins: "Ownership Coins",
+    jupiter_strict: "Jupiter Strict List",
+    other: "Other / Custom Basket",
+    unknown: "I don't know",
+  };
   return (
-    <div className="space-y-8">
+    <section className="space-y-6">
       <div>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">Review Application</h2>
-        <p className="text-fgd-3 text-sm">Ensure all details are correct before submitting to Ride Markets.</p>
+        <p className="label text-active mb-2">07 / Review</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">Your vault walkthrough</h2>
+        <p className="text-fgd-3 text-sm">A recap of the choices you explored. Nothing is final or submitted.</p>
       </div>
-
-      <div className="space-y-4">
-        <ReviewSection title="Identity">
-          <ReviewRow label="Fund Name" value={data.fundName} />
-          <ReviewRow label="Telegram" value={data.telegram} />
-          <ReviewRow label="X / Twitter" value={data.twitter} />
+      <div className="space-y-3">
+        <ReviewSection title="Contact">
+          <ReviewRow label={data.contactMethod === "telegram" ? "Telegram" : "X / Twitter"} value={data.contactHandle} />
         </ReviewSection>
-
-        <ReviewSection title="Treasury">
-          <ReviewRow label="Type" value={data.treasuryType === 'token_launch' ? 'Token Launch' : 'Fixed Treasury'} />
-          {data.treasuryType === 'token_launch' ? (
-            <>
-              <ReviewRow label="Raise" value={data.raiseType} />
-            </>
-          ) : (
-            <>
-              <ReviewRow label="Access" value={data.accessRights?.replace('_', ' ')} />
-            </>
-          )}
-          <ReviewRow label="Target Size" value={`$${data.treasurySize.toLocaleString()}`} />
+        <ReviewSection title="Source of funds">
+          <ReviewRow label="Path" value={data.sourceOfFunds === "deposits" ? "Deposits — funds already available" : "Token launch"} />
         </ReviewSection>
-
-        <ReviewSection title="Trading">
-          <ReviewRow label="Asset Types" value={data.assetTypes.join(', ').replace(/_/g, ' ')} />
-          {data.assetTypes.includes('other') && (
-            <ReviewRow label="Custom Basket" value={data.customBasket} />
-          )}
+        <ReviewSection title="Access rights">
+          <ReviewRow label="Who can trade" value={data.accessRights.map((item) => accessNames[item]).join(", ")} />
+          <ReviewRow label="Tiered" value={data.tiered ? "Yes — each tier can have different leverage" : "No"} />
         </ReviewSection>
-
+        <ReviewSection title="Assets">
+          <ReviewRow label="Trade universe" value={data.assetTypes.map((item) => assetNames[item]).join(", ")} />
+          {data.assetTypes.includes("other") && <ReviewRow label="Custom basket" value={data.customBasket} />}
+        </ReviewSection>
+        <ReviewSection title="Advanced">
+          <ReviewRow label="Liquidity minimum" value={String(data.liquidityMinimum)} />
+          <ReviewRow label="Slippage maximum" value={`${data.slippageMaximum}%`} />
+        </ReviewSection>
+        <ReviewSection title="Trade dynamics">
+          <ReviewRow label="Maximum trade size" value={`${data.maximumTradeSize}% of treasury`} />
+          <ReviewRow label="Minimum collateral" value={`${data.minimumCollateralAmount} ${data.collateralType === "usdc" ? "USDC" : "SPL Token"}`} />
+          <ReviewRow label="Automatic liquidation" value={data.automaticLiquidation ? `Yes — ${data.liquidationMultiplier}x` : "No"} />
+        </ReviewSection>
       </div>
-    </div>
+    </section>
   );
 }
 
-function ReviewSection({ title, children }: { title: string, children: React.ReactNode }) {
+function ReviewSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="border border-bkg-4 bg-bkg-1 p-4 chamfer space-y-3">
       <h3 className="label text-fgd-3 border-b-2 border-bkg-3 pb-2 inline-block">{title}</h3>
-      <div className="space-y-2 pt-2">
-        {children}
-      </div>
+      <div className="space-y-2 pt-1">{children}</div>
     </div>
   );
 }
 
-function ReviewRow({ label, value }: { label: string, value: any }) {
+function ReviewRow({ label, value }: { label: string; value: string }) {
   if (!value) return null;
   return (
     <div className="flex justify-between items-start gap-4">
       <span className="text-sm text-fgd-3">{label}</span>
-      <span className="text-sm text-fgd-1 font-medium text-right capitalize">{value}</span>
+      <span className="text-sm text-fgd-1 font-medium text-right">{value}</span>
     </div>
   );
 }
