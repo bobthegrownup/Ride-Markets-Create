@@ -24,7 +24,7 @@ const formSchema = z.object({
   liquidationMultiplier: z.number().min(1).max(10),
 }).superRefine((data, ctx) => {
   if (!data.sourceOfFunds) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["sourceOfFunds"], message: "Choose a source of funds" });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["sourceOfFunds"], message: "Choose how the vault will be funded" });
   }
   if (data.accessRights.length === 0) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["accessRights"], message: "Choose at least one access option" });
@@ -309,13 +309,13 @@ function StepSource({ watch, setValue, errors }: any) {
   return (
     <section className="space-y-6">
       <div>
-        <p className="label text-active mb-2">02 / Source of funds</p>
-        <h2 className="font-display text-2xl text-fgd-1 mb-2">Where will the funds come from?</h2>
+        <p className="label text-active mb-2">02 / Vault funding</p>
+        <h2 className="font-display text-2xl text-fgd-1 mb-2">How will the vault get its starting capital?</h2>
         <p className="text-fgd-3 text-sm">Choose the path that best describes your starting point.</p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <OptionCard selected={source === "deposits"} onClick={() => choose("deposits")} title="Deposits" description="You already have the funds and want to deposit them into a vault." />
-        <OptionCard selected={source === "token_launch"} onClick={() => choose("token_launch")} title="Token launch" description="You want to raise funds. Continue on Ride’s launchpad." />
+        <OptionCard selected={source === "deposits"} onClick={() => choose("deposits")} title="Deposits" description="You already have the capital and want to deposit it into a vault." />
+        <OptionCard selected={source === "token_launch"} onClick={() => choose("token_launch")} title="Token launch" description="You want to raise capital. Continue on Ride’s launchpad." />
       </div>
       {errors.sourceOfFunds && <p className="text-danger text-sm">{errors.sourceOfFunds.message}</p>}
     </section>
@@ -469,8 +469,8 @@ function StepReview({ data }: { data: FormData }) {
         <ReviewSection title="Contact">
           <ReviewRow label={data.contactMethod === "telegram" ? "Telegram" : "X / Twitter"} value={data.contactHandle} />
         </ReviewSection>
-        <ReviewSection title="Source of funds">
-          <ReviewRow label="Path" value={data.sourceOfFunds === "deposits" ? "Deposits — funds already available" : "Token launch"} />
+        <ReviewSection title="Vault funding">
+          <ReviewRow label="Path" value={data.sourceOfFunds === "deposits" ? "Deposits — capital already available" : "Token launch"} />
         </ReviewSection>
         <ReviewSection title="Access rights">
           <ReviewRow label="Who can trade" value={data.accessRights.map((item) => accessNames[item]).join(", ")} />
